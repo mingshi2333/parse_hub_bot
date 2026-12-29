@@ -1,11 +1,71 @@
+import time
 from typing import Any
 
 from pyrogram import Client, filters
-from pyrogram.types import InlineQuery, Message, MessageOriginChannel, User
+from pyrogram.enums import ChatMemberStatus, ChatType
+from pyrogram.types import CallbackQuery, ChosenInlineResult, InlineQuery, Message, MessageOriginChannel, User
 
+from core import bs
 from db.session import get_session
+from log import logger
 from plugins.context import get_config_target
 from services import ChannelSettingsTarget, ParseService, SettingsService
+
+_channel_access_cache: dict[int, tuple[float, bool]] = {}
+_CHANNEL_ACCESS_TTL = 300.0
+
+
+async def is_update_allowed(cli: Client, update: Message | InlineQuery | ChosenInlineResult | CallbackQuery) -> bool:
+    if not bs.whitelist_enabled:
+        return True
+
+    allowed_users = bs.effective_allowed_users
+    from_user = getattr(update, "from_user", None)
+    if from_user and from_user.id in allowed_users:
+        return True
+
+    chat = getattr(update, "chat", None)
+    if chat is None and isinstance(update, CallbackQuery) and update.message:
+        chat = update.message.chat
+
+    if chat and chat.id is not None:
+        if chat.id in bs.allowed_chats:
+            return True
+
+        if chat.type == ChatType.CHANNEL and allowed_users:
+            now = time.monotonic()
+            cached = _channel_access_cache.get(chat.id)
+            if cached and cached[0] > now:
+                return cached[1]
+            allowed = False
+            for uid in allowed_users:
+                try:
+                    member = await cli.get_chat_member(chat.id, uid)
+                    if member.status in {ChatMemberStatus.OWNER, ChatMemberStatus.ADMINISTRATOR}:
+                        allowed = True
+                        break
+                except Exception:
+                    continue
+            _channel_access_cache[chat.id] = (now + _CHANNEL_ACCESS_TTL, allowed)
+            if allowed:
+                return True
+
+    logger.debug(
+        f"白名单拦截: type={type(update).__name__}, "
+        f"user_id={from_user.id if from_user else None}, "
+        f"chat_id={chat.id if chat else None}"
+    )
+    return False
+
+
+async def _access_allowed(
+    _: Any, cli: Client, update: Message | InlineQuery | ChosenInlineResult | CallbackQuery
+) -> bool:
+    return await is_update_allowed(cli, update)
+
+
+access_allowed_filter = filters.create(_access_allowed)
+"""白名单权限过滤（未配置 ALLOWED_USERS / ALLOWED_CHATS 时放行全部）"""
 
 
 def platform_filter(use_config: bool = False) -> filters.Filter:

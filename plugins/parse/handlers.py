@@ -13,6 +13,7 @@ from i18n import t_
 from log import logger
 from plugins.context import get_config_target
 from plugins.filters import (
+    access_allowed_filter,
     allow_channel_auto_forward_parse_filter,
     forwarded_from_bot_filter,
     platform_filter,
@@ -55,13 +56,16 @@ def spawn(coro: Awaitable[None]) -> None:
 
 
 @Client.on_message(
-    filters.command(["jx", "jxjx", "raw", "zip"])
-    | (
-        (filters.text | filters.caption)
-        & ~via_me_filter
-        & platform_filter(True)
-        & ~forwarded_from_bot_filter
-        & allow_channel_auto_forward_parse_filter
+    access_allowed_filter
+    & (
+        filters.command(["jx", "jxjx", "raw", "zip"])
+        | (
+            (filters.text | filters.caption)
+            & ~via_me_filter
+            & platform_filter(True)
+            & ~forwarded_from_bot_filter
+            & allow_channel_auto_forward_parse_filter
+        )
     )
 )
 async def parse(cli: Client, msg: Message) -> None:

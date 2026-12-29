@@ -6,11 +6,12 @@ from pyrogram.types import InlineKeyboardMarkup as Ikm
 
 from db import get_session
 from i18n import LANG_MAP, t_
+from plugins.filters import access_allowed_filter
 from plugins.helpers import format_label
 from services import UserService
 
 
-@Client.on_message(filters.command("lang"))
+@Client.on_message(access_allowed_filter & filters.command("lang"))
 async def select_lang(_: Client, msg: Message) -> None:
     if not msg.from_user:
         return

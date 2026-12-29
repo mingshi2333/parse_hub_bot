@@ -15,6 +15,7 @@ from loguru import logger
 from PIL import Image, ImageOps
 from PIL.Image import Resampling
 
+from core import bs
 from utils.helpers import run_cmd
 
 
@@ -179,6 +180,8 @@ class MediaProcessingUnit:
             self.logger(f"Pillow 转换失败，尝试 ffmpeg: {e}")
             await run_cmd(
                 "ffmpeg",
+                "-threads",
+                str(bs.ffmpeg_threads),
                 "-v",
                 "error",
                 "-i",
@@ -337,7 +340,19 @@ class MediaProcessingUnit:
 
     async def remux_to_mp4(self, file_path: Path) -> Path:
         out = self.output_dir / (file_path.stem + "_remux" + ".mp4")
-        cmd = ["ffmpeg", "-i", str(file_path), "-c", "copy", "-movflags", "+faststart", "-y", str(out)]
+        cmd = [
+            "ffmpeg",
+            "-threads",
+            str(bs.ffmpeg_threads),
+            "-i",
+            str(file_path),
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            "-y",
+            str(out),
+        ]
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.DEVNULL,
@@ -402,6 +417,8 @@ class MediaProcessingUnit:
 
         return [
             "ffmpeg",
+            "-threads",
+            str(bs.ffmpeg_threads),
             "-i",
             str(file_path),
             "-c:v",
@@ -444,6 +461,8 @@ class MediaProcessingUnit:
             output_paths.append(out_file)
             cmd = [
                 "ffmpeg",
+                "-threads",
+                str(bs.ffmpeg_threads),
                 "-ss",
                 str(cur),
                 "-i",

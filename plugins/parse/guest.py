@@ -19,6 +19,7 @@ from core import bs
 from db import get_session
 from i18n import t_
 from log import logger
+from plugins.filters import access_allowed_filter
 from plugins.helpers import build_caption, build_caption_by_str, format_label
 from plugins.parse.inline import (
     build_cached_inline_results,
@@ -53,7 +54,7 @@ class _GuestReporter(StatusReporter):
         pass
 
 
-@Client.on_guest_message()
+@Client.on_guest_message(access_allowed_filter)
 @with_request_id
 async def call_guest_parse(cli: Client, message: Message) -> None:
     """游客模式解析: bot 不在群时被 @ 召唤, 用 setBotGuestChatResult 直接回一条消息

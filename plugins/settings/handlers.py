@@ -6,6 +6,7 @@ from pyrogram.types import CallbackQuery, InputRichBlockSectionHeading, InputRic
 
 from db import get_session
 from i18n import t_
+from plugins.filters import access_allowed_filter
 from plugins.helpers import _r, format_label
 from plugins.settings.models import BOOL_SWITCH_MAP, CfgAction, CfgCQData, CfgPage, SettingsViewModel
 from plugins.settings.render import build_cfg_rich_message, build_cfg_title
@@ -31,12 +32,12 @@ from services.settings import (
 )
 
 
-@Client.on_message(filters.command("cfg"))
+@Client.on_message(access_allowed_filter & filters.command("cfg"))
 async def cfg(cli: Client, msg: Message) -> None:
     await cfg_command(cli, msg, legacy=False)
 
 
-@Client.on_message(filters.command("ocfg"))
+@Client.on_message(access_allowed_filter & filters.command("ocfg"))
 async def ocfg(cli: Client, msg: Message) -> None:
     await cfg_command(cli, msg, legacy=True)
 

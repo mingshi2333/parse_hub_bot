@@ -20,6 +20,14 @@ from utils.helpers import to_list
 logger = logger.bind(name="Pipeline")
 
 _inflight: dict[str, asyncio.Event] = {}
+_download_sem: asyncio.Semaphore | None = None
+
+
+def _get_download_semaphore() -> asyncio.Semaphore:
+    global _download_sem
+    if _download_sem is None:
+        _download_sem = asyncio.Semaphore(bs.max_concurrent_downloads)
+    return _download_sem
 
 
 class StatusReporter(Protocol):
@@ -202,44 +210,68 @@ class ParsePipeline:
             logger.debug(f"GIF ({gif_count})大于设定值({self._gif_only_skip_download_count_threshold}), 跳过下载")
             return PipelineResult(parse_result=parse_result)
 
-        # ── 2. 下载 ──
-        await self._reporter.report(self._t("下 载 中..."))
-        p = ps.parser.get_platform(self._url)
-        progress_cb = PipelineProgressCallback(self._reporter, _t=self._t)
+        # ── 2. 下载 & 3. 媒体处理（受并发信号量保护） ──
+        sem = _get_download_semaphore()
+        if sem.locked():
+            await self._reporter.report(self._t("排 队 中..."))
+        async with sem:
+            await self._reporter.report(self._t("下 载 中..."))
+            p = ps.parser.get_platform(self._url)
+            progress_cb = PipelineProgressCallback(self._reporter, _t=self._t)
 
-        async def fn() -> DownloadResult:
-            proxy = pl_cfg.roll_downloader_proxy(p.id)
-            logger.debug(f"使用配置: proxy={proxy}")
-            return await parse_result.download(
-                bs.download_dir, callback=progress_cb, callback_args=(), proxy=proxy, save_metadata=self._save_metadata
+            async def fn() -> DownloadResult:
+                proxy = pl_cfg.roll_downloader_proxy(p.id)
+                logger.debug(f"使用配置: proxy={proxy}")
+                return await parse_result.download(
+                    bs.download_dir,
+                    callback=progress_cb,
+                    callback_args=(),
+                    proxy=proxy,
+                    save_metadata=self._save_metadata,
+                )
+
+            download_result = await self._step(
+                "下载",
+                lambda: fn(),
+                timeout=60 * 30,  # 30分钟
+                retries=2,
             )
+            if download_result is None:
+                return None
+            logger.debug(f"下载完成: output_dir={download_result.output_dir}")
 
-        download_result = await self._step(
-            "下载",
-            lambda: fn(),
-            timeout=60 * 30,  # 30分钟
-            retries=2,
-        )
-        if download_result is None:
-            return None
-        logger.debug(f"下载完成: output_dir={download_result.output_dir}")
+            if bs.max_download_size_mb > 0:
+                limit_bytes = bs.max_download_size_mb * 1024 * 1024
+                oversized = [
+                    Path(m.path)
+                    for m in to_list(download_result.media)
+                    if Path(m.path).is_file() and Path(m.path).stat().st_size > limit_bytes
+                ]
+                if oversized:
+                    size_mb = max(f.stat().st_size for f in oversized) / (1024 * 1024)
+                    shutil.rmtree(download_result.output_dir, ignore_errors=True)
+                    await self._reporter.report_error(
+                        "下载",
+                        ValueError(f"文件过大 ({size_mb:.1f} MiB > 限制 {bs.max_download_size_mb} MiB)"),
+                    )
+                    return None
 
-        # ── 3. 媒体处理 ──
-        await self._reporter.report(self._t("处 理 中..."))
-        if self._skip_media_processing:
-            logger.debug(f"流水线完成: download_result={download_result}")
-            processed_list = [ProcessedMedia(i, [Path(i.path)]) for i in to_list(download_result.media)]
-            return PipelineResult(
-                parse_result=parse_result, processed_list=processed_list, output_dir=download_result.output_dir
+            # ── 3. 媒体处理 ──
+            await self._reporter.report(self._t("处 理 中..."))
+            if self._skip_media_processing:
+                logger.debug(f"流水线完成: download_result={download_result}")
+                processed_list = [ProcessedMedia(i, [Path(i.path)]) for i in to_list(download_result.media)]
+                return PipelineResult(
+                    parse_result=parse_result, processed_list=processed_list, output_dir=download_result.output_dir
+                )
+            maybe_processed_list = await self._step(
+                "媒体处理",
+                lambda: process_media_files(download_result),
+                cleanup=lambda: shutil.rmtree(download_result.output_dir, ignore_errors=True),
             )
-        maybe_processed_list = await self._step(
-            "媒体处理",
-            lambda: process_media_files(download_result),
-            cleanup=lambda: shutil.rmtree(download_result.output_dir, ignore_errors=True),
-        )
-        if maybe_processed_list is None:
-            return None
-        processed_list = maybe_processed_list
+            if maybe_processed_list is None:
+                return None
+            processed_list = maybe_processed_list
 
         logger.debug(f"流水线完成: processed_count={len(processed_list)}")
         return PipelineResult(

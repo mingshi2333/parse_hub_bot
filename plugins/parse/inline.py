@@ -42,7 +42,7 @@ from pyrogram.types import (
 from db import get_session
 from i18n import t_
 from log import logger
-from plugins.filters import platform_filter
+from plugins.filters import access_allowed_filter, platform_filter
 from plugins.helpers import (
     build_caption,
     build_caption_by_str,
@@ -88,7 +88,7 @@ LINK_ICON_WIDTH = 72
 LINK_ICON_HEIGHT = 72
 
 
-@Client.on_inline_query(~platform_filter(False))
+@Client.on_inline_query(access_allowed_filter & ~platform_filter(False))
 async def inline_parse_tip(_: Client, inline_query: InlineQuery) -> None:
     async with get_session() as session:
         lang = await UserService(session).get_lang(inline_query.from_user.id)
@@ -106,7 +106,7 @@ async def inline_parse_tip(_: Client, inline_query: InlineQuery) -> None:
     await inline_query.answer(results=results, cache_time=1)
 
 
-@Client.on_inline_query(platform_filter(False))
+@Client.on_inline_query(access_allowed_filter & platform_filter(False))
 @with_request_id
 async def call_inline_parse(cli: Client, inline_query: InlineQuery) -> None:
     logger.info(f"收到内联解析请求: query={inline_query.query}, from_user={inline_query.from_user.id}")
@@ -130,7 +130,7 @@ async def call_inline_parse(cli: Client, inline_query: InlineQuery) -> None:
     await inline_query.answer(results[:50], cache_time=0)
 
 
-@Client.on_chosen_inline_result()
+@Client.on_chosen_inline_result(access_allowed_filter)
 @with_request_id
 async def inline_result_download(cli: Client, chosen_result: ChosenInlineResult) -> None:
     if not chosen_result.result_id.startswith("download_"):

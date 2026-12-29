@@ -2,11 +2,12 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from db import get_session
+from plugins.filters import access_allowed_filter
 from plugins.helpers import build_help_rich_message
 from services import UserService
 
 
-@Client.on_message(filters.command(["start", "help"]))
+@Client.on_message(access_allowed_filter & filters.command(["start", "help"]))
 async def start(cli: Client, msg: Message) -> None:
     if not msg.from_user or msg.chat is None or msg.chat.id is None:
         return

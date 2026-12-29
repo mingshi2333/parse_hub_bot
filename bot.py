@@ -39,6 +39,9 @@ class Bot(Client):
         )
 
     async def start(self, *args: Any, **kwargs: Any) -> "Bot":
+        # 启动时清理上次异常退出遗留的下载临时目录
+        if self.cfg.download_dir.exists() and not self.cfg.debug_skip_cleanup:
+            shutil.rmtree(self.cfg.download_dir, ignore_errors=True)
         logger.info("初始化数据库...")
         await init_db()
         logger.success("数据库初始化完成")

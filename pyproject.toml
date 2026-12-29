@@ -25,6 +25,9 @@ dependencies = [
     "telegraph>=2.2.0",
 ]
 
+[tool.uv.sources]
+parsehub = { git = "https://github.com/mingshi2333/ParseHub.git", branch = "master" }
+
 [tool.ruff]
 line-length = 120
 

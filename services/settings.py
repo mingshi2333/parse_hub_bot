@@ -3,6 +3,7 @@ from typing import Any, Literal, TypedDict, Unpack
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core import bs
 from db.models.settings import SettingsScope
 from repo.settings import ParseMode, SettingsConfig, SettingsRepo
 from repo.settings.repo import SettingsTarget
@@ -96,6 +97,13 @@ class SettingsService:
         ]
 
         merged_patch = _merge_config_patches(scoped_patches)
+        if bs.channel_clean_defaults and target.scope == SettingsScope.CHANNEL:
+            channel_defaults: dict[str, Any] = {
+                "reply_msg": False,
+                "auto_delete_url": True,
+                "noprogress": True,
+            }
+            merged_patch = channel_defaults | merged_patch
         return _hydrate_config(merged_patch)
 
     async def get_config_by_user(self, telegram_user_id: int) -> SettingsConfig:
