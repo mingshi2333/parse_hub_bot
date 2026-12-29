@@ -36,6 +36,8 @@ class ParseRateLimiter:
     async def check(self, user_id: int | str) -> None:
         if not bs.rate_limit_enabled or bs.rate_limit_burst <= 0:
             return
+        if isinstance(user_id, int) and user_id in bs.admin_ids:
+            return
 
         async with self._lock:
             now = time.monotonic()

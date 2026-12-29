@@ -13,6 +13,7 @@ from core import bs
 from db.models.settings import SettingsScope
 from plugins.filters import _channel_access_cache, is_update_allowed
 from services.settings import ChannelSettingsTarget, SettingsService
+from utils.rate_limit import ParseRateLimiter, ParseRateLimitExceeded
 
 
 class TestWhitelistAndChannelDefaults(unittest.IsolatedAsyncioTestCase):
@@ -84,3 +85,23 @@ class TestWhitelistAndChannelDefaults(unittest.IsolatedAsyncioTestCase):
             cfg2 = await svc.get_config(ChannelSettingsTarget(telegram_chat_id=-100123))
             self.assertTrue(cfg2.reply_msg)
             self.assertTrue(cfg2.auto_delete_url)
+
+    async def test_public_rate_limiter_limits_strangers_but_exempts_admin(self) -> None:
+        limiter = ParseRateLimiter()
+        with (
+            patch.object(bs, "admin_ids", [100]),
+            patch.object(bs, "rate_limit_enabled", True),
+            patch.object(bs, "rate_limit_burst", 2),
+            patch.object(bs, "rate_limit_burst_window", 60.0),
+            patch.object(bs, "rate_limit_cooldown", 180.0),
+            patch.object(bs, "rate_limit_throttle", 1),
+            patch.object(bs, "rate_limit_throttle_window", 10.0),
+        ):
+            # Admin is never throttled
+            for _ in range(5):
+                await limiter.check(100)
+            # Stranger hits burst limit after 2 requests
+            await limiter.check(999)
+            await limiter.check(999)
+            with self.assertRaises(ParseRateLimitExceeded):
+                await limiter.check(999)
