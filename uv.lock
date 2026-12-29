@@ -1640,7 +1640,7 @@ wheels = [
 [[package]]
 name = "parsehub"
 version = "2.4.15"
-source = { git = "https://github.com/mingshi2333/ParseHub.git?branch=master#45159bae6eef2499bffae8c2d96ab1ece5ca3287" }
+source = { git = "https://github.com/mingshi2333/ParseHub.git?branch=master#1c30909f7c5feb2b877d4dd6b588f8fb34b408f4" }
 dependencies = [
     { name = "aiofiles" },
     { name = "beautifulsoup4" },
