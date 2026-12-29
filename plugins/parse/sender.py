@@ -422,7 +422,8 @@ async def send_raw(
                     format_label(_t("GIF 下载链接")),
                     reply_markup=build_gif_button(to_list(result.parse_result.media)),
                 )
-            await sender.text_no_preview(caption)
+            if caption.strip():
+                await sender.text_no_preview(caption)
 
     except Exception as e:
         logger.opt(exception=e).debug("详细堆栈")
@@ -533,7 +534,23 @@ async def send_cached(sender: MessageSender, entry: CacheEntry, url: str, *, cus
         return
 
     if not entry.media:
-        await sender.text_no_preview(caption)
+        text_out = caption
+        if not text_out.strip():
+            text_out = (
+                build_caption_by_str(
+                    entry.parse_result.title,
+                    entry.parse_result.content,
+                    url,
+                    entry.telegraph_url,
+                    hide_source=False,
+                    custom_content=custom_content,
+                    hide_title=False,
+                    hide_desc=False,
+                    rich=False,
+                )
+                or url
+            )
+        await sender.text_no_preview(text_out)
         return
 
     if sender.config.rich_media_mode and entry.rich_media:

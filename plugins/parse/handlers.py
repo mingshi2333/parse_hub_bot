@@ -288,14 +288,25 @@ async def handle_parse(req: ParseRequest) -> bool:
             and len(to_list(parse_result.media)) > GIF_ONLY_SKIP_DOWNLOAD_COUNT_THRESHOLD
         ):
             await sender.typing()
-            await sender.text_no_preview(caption, reply_markup=build_gif_button(to_list(parse_result.media)))
+            gif_text = caption if caption.strip() else format_label(req.t_("GIF 下载链接"))
+            await sender.text_no_preview(gif_text, reply_markup=build_gif_button(to_list(parse_result.media)))
             await reporter.dismiss()
             return True
 
         if not result.processed_list:
             logger.debug("无媒体文件, 仅发送文本")
             await sender.typing()
-            await sender.text_no_preview(caption)
+            text_out = caption
+            if not text_out.strip():
+                fallback_cfg = req.config.model_copy(
+                    update={"hide_title": False, "hide_desc": False, "hide_source": False}
+                )
+                text_out = build_caption(
+                    parse_result,
+                    config=fallback_cfg,
+                    custom_content=req.custom_content,
+                ) or parse_result.raw_url
+            await sender.text_no_preview(text_out)
             cache_entry = CacheEntry(
                 parse_result=CacheParseResult(title=parse_result.title, content=parse_result.content)
             )
