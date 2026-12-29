@@ -1,4 +1,5 @@
 import asyncio
+import os
 import shutil
 from functools import partial
 from typing import Any
@@ -39,6 +40,19 @@ class Bot(Client):
         )
 
     async def start(self, *args: Any, **kwargs: Any) -> "Bot":
+        os.umask(0o077)
+        for d in (
+            self.cfg.data_path,
+            self.cfg.sessions_path,
+            self.cfg.config_path,
+            self.cfg.data_path / "db",
+            self.cfg.data_path.parent / "logs",
+        ):
+            if d.exists():
+                try:
+                    os.chmod(d, 0o700)
+                except OSError:
+                    pass
         # 启动时清理上次异常退出遗留的下载临时目录
         if self.cfg.download_dir.exists() and not self.cfg.debug_skip_cleanup:
             shutil.rmtree(self.cfg.download_dir, ignore_errors=True)

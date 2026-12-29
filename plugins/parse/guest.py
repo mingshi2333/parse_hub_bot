@@ -37,6 +37,7 @@ from services import ParseService, SettingsService, UserService
 from services.cache import CacheEntry, parse_cache, persistent_cache
 from services.pipeline import ParsePipeline, PipelineResult, StatusReporter
 from utils.helpers import to_list, with_request_id
+from utils.rate_limit import ParseRateLimitExceeded, parse_rate_limiter
 
 logger = logger.bind(name="GuestParse")
 
@@ -83,6 +84,15 @@ async def call_guest_parse(cli: Client, message: Message) -> None:
             await responder.answer(_text_result(text))
         else:
             logger.debug("guest 查询无有效链接且未 @")
+        return
+
+    try:
+        if from_user:
+            await parse_rate_limiter.check(from_user)
+    except ParseRateLimitExceeded as e:
+        logger.warning(f"guest 速率限制 {e.retry_after:.1f}s, user_id={from_user}")
+        if e.should_notify:
+            await responder.answer(_text_result(format_label(_t(f"解析过于频繁, 请在 {e.retry_after:.1f}s 后重试"))))
         return
 
     try:

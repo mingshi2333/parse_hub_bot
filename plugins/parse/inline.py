@@ -56,6 +56,7 @@ from services.cache import CacheEntry, CacheMediaType, parse_cache, persistent_c
 from services.media import fetch_thumb, resolve_media_info
 from services.pipeline import ParsePipeline
 from utils.helpers import to_list, with_request_id
+from utils.rate_limit import ParseRateLimitExceeded, parse_rate_limiter
 
 logger = logger.bind(name="InlineParse")
 
@@ -110,6 +111,12 @@ async def inline_parse_tip(_: Client, inline_query: InlineQuery) -> None:
 @with_request_id
 async def call_inline_parse(cli: Client, inline_query: InlineQuery) -> None:
     logger.info(f"收到内联解析请求: query={inline_query.query}, from_user={inline_query.from_user.id}")
+    try:
+        await parse_rate_limiter.check(inline_query.from_user.id)
+    except ParseRateLimitExceeded as e:
+        logger.warning(f"inline 速率限制 {e.retry_after:.1f}s, user_id={inline_query.from_user.id}")
+        await inline_query.answer(results=[], cache_time=1)
+        return
     raw_url = await ParseService().get_raw_url(inline_query.query)
     async with get_session() as session:
         lang = await UserService(session).get_lang(inline_query.from_user.id)
@@ -134,6 +141,11 @@ async def call_inline_parse(cli: Client, inline_query: InlineQuery) -> None:
 @with_request_id
 async def inline_result_download(cli: Client, chosen_result: ChosenInlineResult) -> None:
     if not chosen_result.result_id.startswith("download_"):
+        return
+    try:
+        await parse_rate_limiter.check(chosen_result.from_user.id)
+    except ParseRateLimitExceeded as e:
+        logger.warning(f"inline 下载速率限制 {e.retry_after:.1f}s, user_id={chosen_result.from_user.id}")
         return
 
     async with get_session() as session:
