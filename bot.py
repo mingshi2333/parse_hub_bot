@@ -17,6 +17,7 @@ from log import logger, setup_logging
 from plugins.admin.alert import send_cookie_alert
 from plugins.helpers import ADMIN_COMMANDS, COMMANDS
 from services import cookie_health, parse_cache
+from utils.cleanup import stale_download_sweeper
 
 pillow_heif.register_heif_opener()
 
@@ -28,6 +29,7 @@ if bs.debug:
 class Bot(Client):
     def __init__(self) -> None:
         self.cfg = bs
+        self._download_sweeper_task: asyncio.Task[None] | None = None
 
         super().__init__(
             self.cfg.bot_session_name,
@@ -61,6 +63,8 @@ class Bot(Client):
         logger.success("数据库初始化完成")
 
         parse_cache.start_cleanup()
+        if not self.cfg.debug_skip_cleanup:
+            self._download_sweeper_task = asyncio.create_task(stale_download_sweeper(self.cfg.download_dir))
         cookie_health.set_notifier(partial(send_cookie_alert, self))
         await super().start(*args, **kwargs)
         await self.set_menu()
@@ -68,6 +72,13 @@ class Bot(Client):
         return self
 
     async def stop(self, *args: Any, **kwargs: Any) -> Client:
+        if self._download_sweeper_task is not None:
+            self._download_sweeper_task.cancel()
+            try:
+                await self._download_sweeper_task
+            except asyncio.CancelledError:
+                pass
+            self._download_sweeper_task = None
         await super().stop(*args, **kwargs)
         await close_db()
         # 结束时清理下载残留

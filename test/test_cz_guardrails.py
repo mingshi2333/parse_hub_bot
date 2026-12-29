@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -13,6 +15,7 @@ from core import bs
 from db.models.settings import SettingsScope
 from plugins.filters import _channel_access_cache, is_update_allowed
 from services.settings import ChannelSettingsTarget, SettingsService
+from utils.cleanup import cleanup_stale_downloads
 from utils.rate_limit import ParseRateLimiter, ParseRateLimitExceeded
 
 
@@ -105,3 +108,26 @@ class TestWhitelistAndChannelDefaults(unittest.IsolatedAsyncioTestCase):
             await limiter.check(999)
             with self.assertRaises(ParseRateLimitExceeded):
                 await limiter.check(999)
+
+    def test_cleanup_stale_downloads_preserves_active_and_removes_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stale_dir = root / "stale_task"
+            stale_dir.mkdir()
+            stale_file = stale_dir / "video.mp4"
+            stale_file.write_bytes(b"old")
+            os.utime(stale_file, (1000, 1000))
+            os.utime(stale_dir, (1000, 1000))
+
+            active_dir = root / "active_task"
+            active_dir.mkdir()
+            active_file = active_dir / "part.mp4"
+            active_file.write_bytes(b"writing")
+            os.utime(active_dir, (1000, 1000))
+            os.utime(active_file, (4900, 4900))
+
+            removed = cleanup_stale_downloads(root, max_age_seconds=3600, now=5000)
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale_dir.exists())
+            self.assertTrue(active_dir.exists())
+            self.assertTrue(active_file.exists())
